@@ -1,0 +1,89 @@
+# Every published port is the same inside and outside Docker:
+# frontend 5682, backend 8768, Postgres 5436, pgweb 8084.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      # The port Postgres listens on; psql and pg_isready in the container use it too.
+      PGPORT: "5436"
+    ports:
+      - "5436:5436"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5436/${POSTGRES_DB:-app}
+      WATCHFILES_FORCE_POLLING: "true"
+      # Set one of these in .env: an OAuth token uses your Claude Pro/Max plan, an API key bills the API.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_WORKSPACE: /workspace
+      # Keep Claude Code's session transcripts so conversations can resume after restarts.
+      CLAUDE_CONFIG_DIR: /claude-config
+      MAX_CONCURRENT_TURNS: ${MAX_CONCURRENT_TURNS:-3}
+    ports:
+      - "8768:8768"
+    volumes:
+      - ./backend:/app
+      # The directory Claude Code works in (reads, writes, runs commands).
+      - ./workspace:/workspace
+      - claude-config:/claude-config
+      # Photos uploaded in the studio tabs.
+      - media:/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    environment:
+      API_PROXY_TARGET: http://backend:8768
+      VITE_USE_POLLING: "true"
+    ports:
+      - "5682:5682"
+    volumes:
+      - ./frontend:/app
+      # Keep the container's node_modules instead of the (possibly empty) host one.
+      - /app/node_modules
+    depends_on:
+      - backend
+
+  # Database browser (tables, rows, SQL). Reached through pgweb-proxy below.
+  pgweb:
+    image: sosedoff/pgweb:0.17.0
+    environment:
+      PGWEB_DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5436/${POSTGRES_DB:-app}?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Serves pgweb at localhost:8084 with our additions (tools/pgweb/custom, e.g. JSON pretty-printing).
+  # Bound to localhost because pgweb has no login.
+  pgweb-proxy:
+    image: nginx:1.30.6-alpine
+    ports:
+      - "127.0.0.1:8084:8084"
+    volumes:
+      - ./tools/pgweb/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./tools/pgweb/custom:/usr/share/nginx/pgweb-custom:ro
+    depends_on:
+      - pgweb
+
+volumes:
+  pgdata:
+  claude-config:
+  media:
