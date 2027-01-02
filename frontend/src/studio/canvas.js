@@ -53,14 +53,17 @@ export function drawSprite({ palette, rows }, background) {
   return canvas;
 }
 
-/** Enlarged by a whole number so pixels stay square and sharp. */
-export function enlarge(source, scale) {
-  const canvas = makeCanvas(source.width * scale, source.height * scale);
+/** Redrawn at an exact size with hard pixel edges. */
+export function resize(source, width, height) {
+  const canvas = makeCanvas(width, height);
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
+
+/** Enlarged by a whole number so pixels stay square and sharp. */
+export const enlarge = (source, scale) => resize(source, source.width * scale, source.height * scale);
 
 export const scaleFor = (canvas, target) => Math.max(1, Math.round(target / Math.max(canvas.width, canvas.height)));
 

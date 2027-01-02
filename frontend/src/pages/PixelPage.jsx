@@ -1,9 +1,10 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Box, Button, FormControlLabel, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { api } from "../api";
-import { ASPECTS, convertPhoto, cropRect, download, drawSprite, enlarge, makeCanvas, scaleFor, toBlob } from "../studio/canvas";
+import { ASPECTS, convertPhoto, cropRect, download, drawSprite, enlarge, makeCanvas, resize, scaleFor, toBlob } from "../studio/canvas";
 import { CanvasView, Choice, ColorField, CropControls, LabeledSlider, PhotoPicker, Section } from "../studio/controls";
 import { starterSettings } from "../studio/starterCopy";
+import CustomSizeDialog from "../studio/CustomSizeDialog";
 import StudioChat from "../studio/StudioChat";
 import StudioLayout from "../studio/StudioLayout";
 import useProject, { useImages } from "../studio/useProject";
@@ -27,6 +28,7 @@ export default function PixelPage({ onUseInDonation }) {
   const { project, settings, change, setError } = studio;
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [sizing, setSizing] = useState(false);
 
   const images = useImages(project?.id, settings?.photo_id ? [settings.photo_id] : []);
   const image = images[settings?.photo_id];
@@ -55,6 +57,13 @@ export default function PixelPage({ onUseInDonation }) {
   const send = (text) => studio.send(text, art ? big().toDataURL("image/png") : null);
   const save = (canvas, suffix) =>
     download(canvas, `${project.title}-${suffix}.png`).catch((e) => setError(e.message));
+
+  // The chosen shape, not the art's own size: 4:5 art can be 102x128, but should download as exactly 1080x1350.
+  const ratio = () => {
+    if (isCharacter) return art.width / art.height;
+    const [rw, rh] = ASPECTS[drawn.aspect];
+    return rw / rh;
+  };
 
   const sendToDonation = async () => {
     setBusy(true);
@@ -192,7 +201,16 @@ export default function PixelPage({ onUseInDonation }) {
         <>
           <Button disabled={!art || busy} onClick={sendToDonation} sx={plain}>Use in donation image</Button>
           <Button disabled={!art} onClick={() => save(art, `${art.width}x${art.height}`)} sx={plain}>Download 1×</Button>
+          <Button disabled={!art} onClick={() => setSizing(true)} sx={plain}>Custom size…</Button>
           <Button variant="contained" disabled={!art} onClick={() => save(big(), "large")} sx={plain}>Download large</Button>
+          {sizing && art && (
+            <CustomSizeDialog
+              art={art}
+              ratio={ratio()}
+              onClose={() => setSizing(false)}
+              onDownload={(width, height) => save(resize(art, width, height), `${width}x${height}`)}
+            />
+          )}
         </>
       }
       chat={
